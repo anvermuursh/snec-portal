@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="ml">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SNEC Central Office Accounts Portal</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Malayalam:wght@400;600;700&family=Source+Serif+4:wght@600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef2ee;--card:#fff;--ink:#1b2622;--mut:#5c6b65;--pri:#14453d;--acc:#b8892b;--line:#d5ddd8;--bad:#a23b2a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans Malayalam",system-ui,sans-serif}
+header{background:var(--pri);color:#fff;padding:18px 20px;border-bottom:4px solid var(--acc)}
+header h1{margin:0;font:700 1.45rem "Source Serif 4",serif}
+header p{margin:2px 0 0;opacity:.8;font-size:.9rem}
+nav{display:flex;flex-wrap:wrap;gap:6px;padding:12px 20px;background:#fff;border-bottom:1px solid var(--line)}
+nav button{border:1px solid var(--line);background:#fff;padding:8px 14px;border-radius:6px;cursor:pointer;font:inherit}
+nav button.on{background:var(--pri);color:#fff;border-color:var(--pri)}
+main{max-width:1000px;margin:0 auto;padding:20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:18px;margin-bottom:16px;overflow-x:auto}
+h2{font:700 1.2rem "Source Serif 4",serif;margin:0 0 12px}
+input,select,textarea{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:6px;width:100%;background:#fff}
+label{display:block;font-size:.85rem;color:var(--mut);margin:10px 0 3px}
+button.p{background:var(--pri);color:#fff;border:0;padding:9px 18px;border-radius:6px;cursor:pointer;font:inherit;margin-top:12px}
+button.s{background:#fff;border:1px solid var(--line);padding:5px 10px;border-radius:5px;cursor:pointer;font:inherit}
+button.d{color:var(--bad)}
+table{width:100%;border-collapse:collapse;font-size:.92rem}
+th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--mut);font-weight:600}
+td input{padding:5px 6px;min-width:90px}
+.tot{font-weight:700;color:var(--pri)}
+.msg{padding:10px 12px;border-radius:6px;background:#e3efe8;margin:10px 0}
+.msg.err{background:#f6e1dc;color:var(--bad)}
+.paid{color:#2c7a4b;font-weight:600}.due{color:var(--bad);font-weight:600}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0 14px}
+:focus-visible{outline:3px solid var(--acc);outline-offset:1px}
+</style>
+</head>
+<body>
+<header><h1>SNEC Central Office Accounts Portal</h1><p>കോളേജ് അക്കൗണ്ട്സ് വിവരങ്ങൾ ഒരിടത്ത്</p></header>
+<nav id="nav"></nav>
+<main id="main"></main>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+/* ====== 1. ഇവിടെ നിങ്ങളുടെ Firebase config ഒട്ടിക്കുക ====== */
+const firebaseConfig = {
+  apiKey: "AIzaSyDX8Q-Jsgxd7pJou6Rcf6havosDdFd-OuA",
+  authDomain: "admin-portal-b62b5.firebaseapp.com",
+  projectId: "admin-portal-b62b5",
+  storageBucket: "admin-portal-b62b5.firebasestorage.app",
+  messagingSenderId: "358726042220",
+  appId: "1:358726042220:web:da37eb04138909df770e49",
+  measurementId: "G-GZVBEXGD3P"
+};
+};
+firebase.initializeApp(firebaseConfig);
+const db = firebase.firestore(), auth = firebase.auth();
+
+/* ====== ഡാറ്റ ഘടന: ഫീൽഡ് ചേർക്കാൻ ഇവിടെ മാറ്റിയാൽ മതി ====== */
+const S = {
+  colleges:{t:"Colleges",f:{code:"College code",name:"College name",monthlyAmount:"Monthly amount (₹)"},num:["monthlyAmount"]},
+  dues:{t:"Monthly dues",f:{collegeCode:"College code",month:"Month (YYYY-MM)",amount:"Amount (₹)",status:"Status (Due/Paid)",note:"Note"},num:["amount"]},
+  payments:{t:"Payments sent",f:{payeeName:"Payee name",collegeCode:"College code",accountLast4:"Account last 4",amount:"Amount (₹)",date:"Date",purpose:"Work / purpose"},num:["amount"]},
+  claims:{t:"Claims",f:{payeeName:"Name",collegeCode:"College code",phone:"Phone",work:"Work done",amount:"Amount (₹)",status:"Status"},num:["amount"]},
+  services:{t:"Extra services",f:{title:"Title",description:"Description",link:"Link (optional)"},num:[]}
+};
+const $ = s => document.querySelector(s), esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const inr = n => "₹" + Number(n || 0).toLocaleString("en-IN");
+let colleges = [], services = [], user = null, tab = "dues";
+
+async function all(c, q){ const r = await (q || db.collection(c)).get(); return r.docs.map(d => ({id:d.id, ...d.data()})); }
+async function boot(){
+  colleges = (await all("colleges")).sort((a,b) => a.name.localeCompare(b.name));
+  services = await all("services"); render();
+}
+auth.onAuthStateChanged(u => { user = u; boot().catch(e => $("#main").innerHTML = `<div class="msg err">Firebase config പരിശോധിക്കുക: ${esc(e.message)}</div>`); });
+
+function render(){
+  const tabs = [["dues","Monthly dues"],["pay","Payments"],["claim","Claim remuneration"],...services.map(s => ["svc:"+s.id, s.title]),["admin", user ? "Admin panel" : "Admin login"]];
+  $("#nav").innerHTML = tabs.map(([k,l]) => `<button class="${tab===k?"on":""}" data-k="${k}">${esc(l)}</button>`).join("");
+  $("#nav").onclick = e => { if(e.target.dataset.k){ tab = e.target.dataset.k; render(); } };
+  ({dues:viewDues, pay:viewPay, claim:viewClaim, admin:viewAdmin}[tab] || viewSvc)();
+}
+const opts = () => colleges.map(c => `<option value="${esc(c.code)}">${esc(c.name)} (${esc(c.code)})</option>`).join("");
+
+/* ---- Monthly dues ---- */
+function viewDues(){
+  $("#main").innerHTML = `<div class="card"><h2>ഓരോ മാസവും അടയ്ക്കേണ്ട തുക</h2><label>College</label><select id="c"><option value="">-- select --</option>${opts()}</select><div id="out"></div></div>`;
+  $("#c").onchange = async e => {
+    const col = colleges.find(c => c.code === e.target.value); if(!col){ $("#out").innerHTML=""; return; }
+    const rows = (await all("dues", db.collection("dues").where("collegeCode","==",col.code))).sort((a,b) => b.month.localeCompare(a.month));
+    const pending = rows.filter(r => r.status !== "Paid").reduce((t,r) => t + Number(r.amount), 0);
+    $("#out").innerHTML = `<p>പ്രതിമാസ തുക: <b>${inr(col.monthlyAmount)}</b> &nbsp; ബാക്കി: <span class="tot">${inr(pending)}</span></p>` +
+      (rows.length ? `<table><tr><th>Month</th><th>Amount</th><th>Status</th><th>Note</th></tr>${rows.map(r => `<tr><td>${esc(r.month)}</td><td>${inr(r.amount)}</td><td class="${r.status==="Paid"?"paid":"due"}">${esc(r.status)}</td><td>${esc(r.note)}</td></tr>`).join("")}</table>` : `<p>ഈ കോളേജിന് ഇതുവരെ ഡ്യൂ ചേർത്തിട്ടില്ല.</p>`);
+  };
+}
+
+/* ---- Payments search ---- */
+function viewPay(){
+  $("#main").innerHTML = `<div class="card"><h2>അയച്ച തുകകൾ തിരയുക</h2><label>പേര് / ഫോൺ / അക്കൗണ്ടിന്റെ അവസാന 4 അക്കം / കോളേജ് കോഡ്</label><input id="q" placeholder="ഉദാ: Anil"><button class="p" id="go">Search</button><div id="out"></div></div>`;
+  $("#go").onclick = async () => {
+    const q = $("#q").value.trim().toLowerCase(); if(q.length < 3){ $("#out").innerHTML = `<div class="msg err">കുറഞ്ഞത് 3 അക്ഷരം നൽകുക.</div>`; return; }
+    const rows = (await all("payments")).filter(r => [r.payeeName,r.accountLast4,r.collegeCode].some(v => String(v||"").toLowerCase().includes(q)));
+    $("#out").innerHTML = rows.length ? `<table><tr><th>Date</th><th>Name</th><th>College</th><th>A/c</th><th>Amount</th><th>Purpose</th></tr>${rows.map(r => `<tr><td>${esc(r.date)}</td><td>${esc(r.payeeName)}</td><td>${esc(r.collegeCode)}</td><td>••••${esc(r.accountLast4)}</td><td>${inr(r.amount)}</td><td>${esc(r.purpose)}</td></tr>`).join("")}</table>` : `<div class="msg">ഫലം കണ്ടെത്തിയില്ല.</div>`;
+  };
+}
+
+/* ---- Claim form ---- */
+function viewClaim(){
+  $("#main").innerHTML = `<div class="card"><h2>പ്രതിഫലത്തിനുള്ള ക്ലെയിം</h2><div class="row"><div><label>Name</label><input id="n"></div><div><label>College</label><select id="c">${opts()}</select></div><div><label>Phone</label><input id="p" type="tel"></div><div><label>Amount (₹)</label><input id="a" type="number" min="1"></div></div><label>ചെയ്ത ജോലി</label><textarea id="w" rows="3"></textarea><button class="p" id="go">Submit claim</button><div id="out"></div></div>`;
+  $("#go").onclick = async () => {
+    const d = {payeeName:$("#n").value.trim(), collegeCode:$("#c").value, phone:$("#p").value.trim(), amount:Number($("#a").value), work:$("#w").value.trim(), status:"Pending", createdAt:new Date().toISOString()};
+    if(!d.payeeName || !d.phone || !d.work || !(d.amount > 0)){ $("#out").innerHTML = `<div class="msg err">എല്ലാ വിവരങ്ങളും പൂരിപ്പിക്കുക.</div>`; return; }
+    try{ await db.collection("claims").add(d); $("#out").innerHTML = `<div class="msg">ക്ലെയിം സമർപ്പിച്ചു. ഓഫീസ് പരിശോധിക്കും.</div>`; }catch(e){ $("#out").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+  };
+}
+
+/* ---- Extra services ---- */
+function viewSvc(){
+  const s = services.find(x => "svc:"+x.id === tab);
+  $("#main").innerHTML = `<div class="card"><h2>${esc(s.title)}</h2><p>${esc(s.description).replace(/\n/g,"<br>")}</p>${/^https?:\/\//.test(s.link||"") ? `<p><a href="${esc(s.link)}" target="_blank" rel="noopener">Open link</a></p>` : ""}</div>`;
+}
+
+/* ---- Admin ---- */
+function viewAdmin(){
+  if(!user){
+    $("#main").innerHTML = `<div class="card" style="max-width:380px"><h2>Admin login</h2><label>Email</label><input id="e" type="email"><label>Password</label><input id="pw" type="password"><button class="p" id="go">Login</button><div id="out"></div></div>`;
+    $("#go").onclick = () => auth.signInWithEmailAndPassword($("#e").value, $("#pw").value).catch(e => $("#out").innerHTML = `<div class="msg err">${esc(e.message)}</div>`);
+    return;
+  }
+  $("#main").innerHTML = `<div class="card"><b>${esc(user.email)}</b> <button class="s" id="lo">Logout</button> <button class="s" id="gen">Generate dues for a month</button> <button class="s" id="imp">Import colleges (CSV)</button><div id="out"></div></div><div id="cols"></div>`;
+  $("#lo").onclick = () => auth.signOut();
+  $("#gen").onclick = async () => {
+    const m = prompt("Month (YYYY-MM)", new Date().toISOString().slice(0,7)); if(!m) return;
+    const b = db.batch(); colleges.forEach(c => b.set(db.collection("dues").doc(c.code+"_"+m), {collegeCode:c.code, month:m, amount:Number(c.monthlyAmount), status:"Due", note:""}));
+    try{ await b.commit(); $("#out").innerHTML = `<div class="msg">${colleges.length} കോളേജുകൾക്ക് ${esc(m)} ഡ്യൂ ഉണ്ടാക്കി.</div>`; }catch(e){ $("#out").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+  };
+  $("#imp").onclick = async () => {
+    const t = prompt("ഓരോ വരിയിലും: code,name,monthlyAmount"); if(!t) return;
+    const b = db.batch(); t.split("\n").map(l => l.split(",").map(x => x.trim())).filter(r => r.length >= 3 && r[0]).forEach(r => b.set(db.collection("colleges").doc(r[0]), {code:r[0], name:r[1], monthlyAmount:Number(r[2])}));
+    try{ await b.commit(); await boot(); }catch(e){ alert(e.message); }
+  };
+  Object.keys(S).forEach(k => $("#cols").insertAdjacentHTML("beforeend", `<div class="card" id="col-${k}"></div>`)); Object.keys(S).forEach(adminTable);
+}
+async function adminTable(k){
+  const sc = S[k], rows = await all(k), keys = Object.keys(sc.f), box = $("#col-"+k);
+  const cell = (f,v) => `<td><input data-f="${f}" value="${esc(v)}"></td>`;
+  box.innerHTML = `<h2>${sc.t} (${rows.length})</h2><table><tr>${keys.map(f => `<th>${sc.f[f]}</th>`).join("")}<th></th></tr>
+    <tr id="new-${k}">${keys.map(f => cell(f,"")).join("")}<td><button class="s" data-a="add">Add</button></td></tr>
+    ${rows.map(r => `<tr data-id="${esc(r.id)}">${keys.map(f => cell(f,r[f])).join("")}<td><button class="s" data-a="save">Save</button> <button class="s d" data-a="del">Delete</button></td></tr>`).join("")}</table>`;
+  box.onclick = async e => {
+    const a = e.target.dataset.a; if(!a) return; const tr = e.target.closest("tr");
+    const data = {}; tr.querySelectorAll("input").forEach(i => data[i.dataset.f] = sc.num.includes(i.dataset.f) ? Number(i.value) : i.value.trim());
+    try{
+      if(a==="add"){ if(k==="claims") data.createdAt = new Date().toISOString(); await db.collection(k).add(data); }
+      if(a==="save") await db.collection(k).doc(tr.dataset.id).set(data, {merge:true});
+      if(a==="del" && confirm("Delete this row?")) await db.collection(k).doc(tr.dataset.id).delete();
+      if(k==="colleges"||k==="services") await boot(); else adminTable(k);
+    }catch(err){ alert(err.message); }
+  };
+}
+</script>
+</body>
+</html>
