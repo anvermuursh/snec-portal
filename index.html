@@ -33,11 +33,18 @@ td input{padding:5px 6px;min-width:90px}
 .paid{color:#2c7a4b;font-weight:600}.due{color:var(--bad);font-weight:600}
 .row{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0 14px}
 :focus-visible{outline:3px solid var(--acc);outline-offset:1px}
+.brand{display:flex;align-items:center;gap:14px}.brand img{height:58px;width:auto}
+#notice .n{background:#fff4d6;border:1px solid var(--acc);border-left-width:6px;padding:10px 14px;border-radius:6px;margin-bottom:8px}
+.big{font:700 2.4rem "Source Serif 4",serif;color:var(--pri);margin:0 0 4px}
+.tools{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+@media print{nav,#notice,.tools,button{display:none!important}}
+@media(max-width:600px){header h1{font-size:1.15rem}.brand img{height:44px}main{padding:12px}}
 </style>
 </head>
 <body>
-<header><h1>SNEC Central Office Accounts Portal</h1><p>കോളേജ് അക്കൗണ്ട്സ് വിവരങ്ങൾ ഒരിടത്ത്</p></header>
+<header><div class="brand"><img src="logo.png" alt="SNEC" onerror="this.style.display='none'"><div><h1>SNEC Central Office Accounts Portal</h1><p>കോളേജ് അക്കൗണ്ട്സ് വിവരങ്ങൾ ഒരിടത്ത്</p></div></div></header>
 <nav id="nav"></nav>
+<div id="notice" style="max-width:1000px;margin:14px auto 0;padding:0 20px"></div>
 <main id="main"></main>
 
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
@@ -61,26 +68,28 @@ const db = firebase.firestore(), auth = firebase.auth();
 const S = {
   colleges:{t:"Colleges",f:{code:"College code",name:"College name",monthlyAmount:"Monthly amount (₹)"},num:["monthlyAmount"]},
   dues:{t:"Monthly dues",f:{collegeCode:"College code",month:"Month (YYYY-MM)",amount:"Amount (₹)",status:"Status (Due/Paid)",note:"Note"},num:["amount"]},
-  payments:{t:"Payments sent",f:{payeeName:"Payee name",collegeCode:"College code",accountLast4:"Account last 4",amount:"Amount (₹)",date:"Date",purpose:"Work / purpose"},num:["amount"]},
+  payments:{t:"Payments sent",f:{payeeName:"Payee name",collegeCode:"College code",accountLast4:"Account last 4",amount:"Amount (₹)",date:"Date",purpose:"Work / purpose",receiptLink:"Receipt link (optional)"},num:["amount"]},
   claims:{t:"Claims",f:{payeeName:"Name",collegeCode:"College code",phone:"Phone",work:"Work done",amount:"Amount (₹)",status:"Status"},num:["amount"]},
+  notices:{t:"Notice board",f:{text:"Notice text",active:"Show? (yes/no)"},num:[]},
   services:{t:"Extra services",f:{title:"Title",description:"Description",link:"Link (optional)"},num:[]}
 };
 const $ = s => document.querySelector(s), esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const inr = n => "₹" + Number(n || 0).toLocaleString("en-IN");
-let colleges = [], services = [], user = null, tab = "dues";
+let colleges = [], services = [], notices = [], user = null, tab = "dues";
 
 async function all(c, q){ const r = await (q || db.collection(c)).get(); return r.docs.map(d => ({id:d.id, ...d.data()})); }
 async function boot(){
   colleges = (await all("colleges")).sort((a,b) => a.name.localeCompare(b.name));
-  services = await all("services"); render();
+  services = await all("services"); notices = await all("notices"); render();
 }
 auth.onAuthStateChanged(u => { user = u; render(); boot().catch(e => $("#main").innerHTML = `<div class="msg err">Firebase config പരിശോധിക്കുക: ${esc(e.message)}</div>`); });
 
 function render(){
-  const tabs = [["dues","Monthly dues"],["pay","Payments"],["claim","Claim remuneration"],...services.map(s => ["svc:"+s.id, s.title]),["admin", user ? "Admin panel" : "Admin login"]];
+  $("#notice").innerHTML = notices.filter(n => String(n.active||"yes").toLowerCase() !== "no").map(n => `<div class="n">${esc(n.text)}</div>`).join("");
+  const tabs = [["dues","Monthly dues"],["pay","Payments"],["claim","Claim remuneration"],["track","Track claim"],...services.map(s => ["svc:"+s.id, s.title]),["admin", user ? "Admin panel" : "Admin login"]];
   $("#nav").innerHTML = tabs.map(([k,l]) => `<button class="${tab===k?"on":""}" data-k="${k}">${esc(l)}</button>`).join("");
   $("#nav").onclick = e => { if(e.target.dataset.k){ tab = e.target.dataset.k; render(); } };
-  ({dues:viewDues, pay:viewPay, claim:viewClaim, admin:viewAdmin}[tab] || viewSvc)();
+  ({dues:viewDues, pay:viewPay, claim:viewClaim, track:viewTrack, admin:viewAdmin}[tab] || viewSvc)();
 }
 const opts = () => colleges.map(c => `<option value="${esc(c.code)}">${esc(c.name)} (${esc(c.code)})</option>`).join("");
 
@@ -91,8 +100,9 @@ function viewDues(){
     const col = colleges.find(c => c.code === e.target.value); if(!col){ $("#out").innerHTML=""; return; }
     const rows = (await all("dues", db.collection("dues").where("collegeCode","==",col.code))).sort((a,b) => b.month.localeCompare(a.month));
     const pending = rows.filter(r => r.status !== "Paid").reduce((t,r) => t + Number(r.amount), 0);
-    $("#out").innerHTML = `<p>പ്രതിമാസ തുക: <b>${inr(col.monthlyAmount)}</b> &nbsp; ബാക്കി: <span class="tot">${inr(pending)}</span></p>` +
+    $("#out").innerHTML = `<p>പ്രതിമാസ തുക: <b>${inr(col.monthlyAmount)}</b></p><p>മൊത്തം ബാക്കി തുക</p><div class="big">${inr(pending)}</div><div class="tools"><button class="s" id="csv">Download Excel (CSV)</button><button class="s" id="prt">Print / Save PDF</button></div>` +
       (rows.length ? `<table><tr><th>Month</th><th>Amount</th><th>Status</th><th>Note</th></tr>${rows.map(r => `<tr><td>${esc(r.month)}</td><td>${inr(r.amount)}</td><td class="${r.status==="Paid"?"paid":"due"}">${esc(r.status)}</td><td>${esc(r.note)}</td></tr>`).join("")}</table>` : `<p>ഈ കോളേജിന് ഇതുവരെ ഡ്യൂ ചേർത്തിട്ടില്ല.</p>`);
+    $("#csv").onclick = () => csv(col.code+"_dues", ["Month","Amount","Status","Note"], rows.map(r => [r.month,r.amount,r.status,r.note])); $("#prt").onclick = () => window.print();
   };
 }
 
@@ -102,7 +112,7 @@ function viewPay(){
   $("#go").onclick = async () => {
     const q = $("#q").value.trim().toLowerCase(); if(q.length < 3){ $("#out").innerHTML = `<div class="msg err">കുറഞ്ഞത് 3 അക്ഷരം നൽകുക.</div>`; return; }
     const rows = (await all("payments")).filter(r => [r.payeeName,r.accountLast4,r.collegeCode].some(v => String(v||"").toLowerCase().includes(q)));
-    $("#out").innerHTML = rows.length ? `<table><tr><th>Date</th><th>Name</th><th>College</th><th>A/c</th><th>Amount</th><th>Purpose</th></tr>${rows.map(r => `<tr><td>${esc(r.date)}</td><td>${esc(r.payeeName)}</td><td>${esc(r.collegeCode)}</td><td>••••${esc(r.accountLast4)}</td><td>${inr(r.amount)}</td><td>${esc(r.purpose)}</td></tr>`).join("")}</table>` : `<div class="msg">ഫലം കണ്ടെത്തിയില്ല.</div>`;
+    window._pr = rows; $("#out").innerHTML = rows.length ? `<div class="tools"><button class="s" onclick="csv('payments',['Date','Name','College','Account','Amount','Purpose'],window._pr.map(r=>[r.date,r.payeeName,r.collegeCode,'xxxx'+r.accountLast4,r.amount,r.purpose]))">Download Excel (CSV)</button></div><table><tr><th>Date</th><th>Name</th><th>College</th><th>A/c</th><th>Amount</th><th>Purpose</th><th>Receipt</th></tr>${rows.map(r => `<tr><td>${esc(r.date)}</td><td>${esc(r.payeeName)}</td><td>${esc(r.collegeCode)}</td><td>••••${esc(r.accountLast4)}</td><td>${inr(r.amount)}</td><td>${esc(r.purpose)}</td><td>${/^https?:\/\//.test(r.receiptLink||"")?`<a href="${esc(r.receiptLink)}" target="_blank" rel="noopener">View</a>`:""}</td></tr>`).join("")}</table>` : `<div class="msg">ഫലം കണ്ടെത്തിയില്ല.</div>`;
   };
 }
 
@@ -112,8 +122,25 @@ function viewClaim(){
   $("#go").onclick = async () => {
     const d = {payeeName:$("#n").value.trim(), collegeCode:$("#c").value, phone:$("#p").value.trim(), amount:Number($("#a").value), work:$("#w").value.trim(), status:"Pending", createdAt:new Date().toISOString()};
     if(!d.payeeName || !d.phone || !d.work || !(d.amount > 0)){ $("#out").innerHTML = `<div class="msg err">എല്ലാ വിവരങ്ങളും പൂരിപ്പിക്കുക.</div>`; return; }
-    try{ await db.collection("claims").add(d); $("#out").innerHTML = `<div class="msg">ക്ലെയിം സമർപ്പിച്ചു. ഓഫീസ് പരിശോധിക്കും.</div>`; }catch(e){ $("#out").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+    try{ const ref = await db.collection("claims").add(d); $("#out").innerHTML = `<div class="msg">ക്ലെയിം സമർപ്പിച്ചു. സ്റ്റാറ്റസ് അറിയാൻ ഈ കോഡ് സൂക്ഷിക്കുക: <b>${ref.id}</b></div>`; }catch(e){ $("#out").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
   };
+}
+
+function csv(name, head, rows){
+  const q = v => '"' + String(v ?? "").replace(/"/g,'""') + '"';
+  const t = "\ufeff" + [head, ...rows].map(r => r.map(q).join(",")).join("\r\n");
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([t],{type:"text/csv;charset=utf-8"})); a.download = name + ".csv"; a.click();
+}
+function viewTrack(){
+  $("#main").innerHTML = `<div class="card"><h2>ക്ലെയിം സ്റ്റാറ്റസ്</h2><label>Claim code</label><input id="k"><button class="p" id="go">Check status</button><div id="out"></div></div>`;
+  $("#go").onclick = async () => { const k = $("#k").value.trim(); if(!k) return;
+    try{ const d = await db.collection("claims").doc(k).get(); $("#out").innerHTML = d.exists ? `<div class="msg">${esc(d.data().payeeName)} - ${inr(d.data().amount)}: <b>${esc(d.data().status)}</b></div>` : `<div class="msg err">ഈ കോഡ് കണ്ടെത്തിയില്ല.</div>`; }catch(e){ $("#out").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; } };
+}
+async function dash(){
+  const ds = await all("dues"); let paid = 0, pend = 0; const by = {};
+  ds.forEach(d => { const a = Number(d.amount)||0, p = d.status === "Paid"; if(p) paid += a; else { pend += a; by[d.collegeCode] = (by[d.collegeCode]||0) + a; } });
+  const nm = c => (colleges.find(x => x.code === c) || {}).name || c;
+  $("#dash").innerHTML = `<h2>Dashboard</h2><p>ലഭിച്ചത്: <b class="paid">${inr(paid)}</b> &nbsp; ബാക്കി: <b class="due">${inr(pend)}</b></p><table><tr><th>College</th><th>Pending</th></tr>${Object.entries(by).sort((a,b) => b[1]-a[1]).map(e => `<tr><td>${esc(nm(e[0]))}</td><td>${inr(e[1])}</td></tr>`).join("")}</table>`;
 }
 
 /* ---- Extra services ---- */
@@ -129,7 +156,7 @@ function viewAdmin(){
     $("#go").onclick = () => auth.signInWithEmailAndPassword($("#e").value, $("#pw").value).catch(e => $("#out").innerHTML = `<div class="msg err">${esc(e.message)}</div>`);
     return;
   }
-  $("#main").innerHTML = `<div class="card"><b>${esc(user.email)}</b> <button class="s" id="lo">Logout</button> <button class="s" id="gen">Generate dues for a month</button> <button class="s" id="imp">Import colleges (CSV)</button><div id="out"></div></div><div id="cols"></div>`;
+  $("#main").innerHTML = `<div class="card"><b>${esc(user.email)}</b> <button class="s" id="lo">Logout</button> <button class="s" id="gen">Generate dues for a month</button> <button class="s" id="imp">Import colleges (CSV)</button><div id="out"></div></div><div class="card" id="dash"></div><div id="cols"></div>`;
   $("#lo").onclick = () => auth.signOut();
   $("#gen").onclick = async () => {
     const m = prompt("Month (YYYY-MM)", new Date().toISOString().slice(0,7)); if(!m) return;
@@ -141,7 +168,7 @@ function viewAdmin(){
     const b = db.batch(); t.split("\n").map(l => l.split(",").map(x => x.trim())).filter(r => r.length >= 3 && r[0]).forEach(r => b.set(db.collection("colleges").doc(r[0]), {code:r[0], name:r[1], monthlyAmount:Number(r[2])}));
     try{ await b.commit(); await boot(); }catch(e){ alert(e.message); }
   };
-  Object.keys(S).forEach(k => $("#cols").insertAdjacentHTML("beforeend", `<div class="card" id="col-${k}"></div>`)); Object.keys(S).forEach(adminTable);
+  Object.keys(S).forEach(k => $("#cols").insertAdjacentHTML("beforeend", `<div class="card" id="col-${k}"></div>`)); Object.keys(S).forEach(adminTable); dash();
 }
 async function adminTable(k){
   const sc = S[k], rows = await all(k), keys = Object.keys(sc.f), box = $("#col-"+k);
@@ -156,7 +183,7 @@ async function adminTable(k){
       if(a==="add"){ if(k==="claims") data.createdAt = new Date().toISOString(); await db.collection(k).add(data); }
       if(a==="save") await db.collection(k).doc(tr.dataset.id).set(data, {merge:true});
       if(a==="del" && confirm("Delete this row?")) await db.collection(k).doc(tr.dataset.id).delete();
-      if(k==="colleges"||k==="services") await boot(); else adminTable(k);
+      if(k==="colleges"||k==="services"||k==="notices") await boot(); else { adminTable(k); dash(); }
     }catch(err){ alert(err.message); }
   };
 }
