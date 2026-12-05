@@ -54,7 +54,6 @@ const firebaseConfig = {
   appId: "1:358726042220:web:da37eb04138909df770e49",
   measurementId: "G-GZVBEXGD3P"
 };
-};
 firebase.initializeApp(firebaseConfig);
 const db = firebase.firestore(), auth = firebase.auth();
 
@@ -75,7 +74,7 @@ async function boot(){
   colleges = (await all("colleges")).sort((a,b) => a.name.localeCompare(b.name));
   services = await all("services"); render();
 }
-auth.onAuthStateChanged(u => { user = u; boot().catch(e => $("#main").innerHTML = `<div class="msg err">Firebase config പരിശോധിക്കുക: ${esc(e.message)}</div>`); });
+auth.onAuthStateChanged(u => { user = u; render(); boot().catch(e => $("#main").innerHTML = `<div class="msg err">Firebase config പരിശോധിക്കുക: ${esc(e.message)}</div>`); });
 
 function render(){
   const tabs = [["dues","Monthly dues"],["pay","Payments"],["claim","Claim remuneration"],...services.map(s => ["svc:"+s.id, s.title]),["admin", user ? "Admin panel" : "Admin login"]];
